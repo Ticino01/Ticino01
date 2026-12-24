@@ -8,7 +8,7 @@ The weather outside is the real weather in Olten. The people in the windows are 
 
 <img src="assets/train.svg" width="100%" alt="A train crossing the Alps with visitors sitting in the windows">
 
-<a href="https://github.com/YOUR-USERNAME/YOUR-USERNAME/issues/new?title=Board%20the%20train&body=Just%20press%20the%20green%20button%20below.%20Your%20profile%20picture%20will%20get%20a%20window%20seat."><img src="assets/ticket.svg" width="300" alt="Board my train"></a>
+<a href="https://github.com/Ticino01/Ticino01/issues/new?title=Board%20the%20train&body=Just%20press%20the%20green%20button%20below.%20Your%20profile%20picture%20will%20get%20a%20window%20seat."><img src="assets/ticket.svg" width="300" alt="Board my train"></a>
 
 ## Where I've been, where I'm going
 
