@@ -3,8 +3,9 @@
 
 Runs in GitHub Actions. Python standard library only.
 Edit the SETTINGS block, push, and everything redraws itself.
+The drawings land in assets/, which the workflow publishes to the "output" branch.
 """
-import base64, json, os, random, re, urllib.request
+import base64, json, os, random, re, time, urllib.request
 from pathlib import Path
 
 # ───────────────────────── SETTINGS ─────────────────────────
@@ -16,6 +17,7 @@ BLOCK_LABEL = "offboard"           # put this label on an issue to remove a pass
 # colour, (destination, status), (flip side, flip side) - max 18 and 10 characters
 BOARD = [
     ("#F2B632", ("SMART TRASH", "2ND PLACE"),        ("PREDICTS FULL BINS", "HACKATHON")),
+    ("#F2B632", ("ATLAS", "TRY IT"),                  ("SEARCH ALL WINDOWS", "POWERSHELL")),
     ("#4FA37E", ("NAV TO BC", "AT WORK"),            ("OLD CODE NEW CLOUD", "AL + C/AL")),
     ("#4FA37E", ("EBICS BANKING", "AT WORK"),        ("TALKS TO BANKS", "RSA + X509")),
     ("#E4683A", ("PRIVATE MESSENGER", "PLANNED"),    ("NOBODY ELSE READS", "ENCRYPTED")),
@@ -36,11 +38,11 @@ def esc(s):
     return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
-def svg(w, h, label, css, body):
+def svg(w, h, label, css, body, x=0):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
-            f'viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" aria-label="{esc(label)}">'
+            f'viewBox="{x} 0 {w} {h}" width="{w}" height="{h}" role="img" aria-label="{esc(label)}">'
             f'<style>text{{font-family:{SANS}}}{css}{CALM}</style>'
-            f'<defs><clipPath id="frame"><rect width="{w}" height="{h}" rx="14"/></clipPath></defs>'
+            f'<defs><clipPath id="frame"><rect x="{x}" width="{w}" height="{h}" rx="14"/></clipPath></defs>'
             f'<g clip-path="url(#frame)">{body}</g></svg>\n')
 
 
@@ -69,7 +71,7 @@ def board():
         return (f"@keyframes k{h}{{{''.join(k)}100%{{transform:translateY(0)}}}}"
                 f".f{h}{{animation:k{h} 15s step-end infinite;text-anchor:middle;font-weight:700}}")
 
-    W, H, b = 860, 434, []
+    W, H, b = 860, 140 + 49 * len(BOARD), []
     b.append(f'<rect width="{W}" height="{H}" fill="{INK}"/>')
     for i, (p, q) in enumerate(zip(*NAME)):
         b.append(cell(30 + i * 54, 28, 50, 68, p, q, 50, i * .09, CREAM))
@@ -95,7 +97,8 @@ SKY = {  # sky top, sky bottom, far peak, far shade, hill, tree, ground, glass
 }
 
 
-def scene(weather, crew, driver):
+def scene(weather, crew, driver, phone=False):
+    """The phone version is the same drawing, cropped to the engine and the front carriage."""
     kind, night = weather["kind"], not weather["day"]
     top, bot, far, shade, hill, tree, ground, glass = SKY["night" if night else "day"]
     if kind != "clear" and not night:
@@ -200,19 +203,20 @@ def scene(weather, crew, driver):
                  for x, y0 in [(rnd.randint(0, W + 200), rnd.randint(0, 350)) for _ in range(80)] for dy in (0, -350)) + "</g>")
     ink = CREAM if night else INK
     n = len(crew)
-    head = f"{n} passenger{'s' if n != 1 else ''} on board" if n else "Every seat is still free"
-    b.append(f'<text x="28" y="42" font-size="25" font-weight="700" fill="{ink}">{head}</text>')
+    left, big, small = (326, 28, 21) if phone else (0, 25, 17)
+    head = f"{n} passenger{'s' if n != 1 else ''} on board" if n else "Be the first on board"
+    b.append(f'<text x="{left+28}" y="42" font-size="{big}" font-weight="700" fill="{ink}">{head}</text>')
     if n:
-        b.append(f'<text x="28" y="67" font-size="17" fill="{ink}">Last to board: @{esc(crew[-1]["login"])}</text>')
+        b.append(f'<text x="{left+28}" y="69" font-size="{small}" fill="{ink}">Last to board: @{esc(crew[-1]["login"])}</text>')
     if weather.get("live"):
-        b.append(f'<text x="832" y="40" text-anchor="end" font-size="17" fill="{ink}">{esc(PLACE)} now: {weather["temp"]}°C</text>')
+        b.append(f'<text x="832" y="{98 if phone and n else 69 if phone else 40}" text-anchor="end" font-size="{small}" fill="{ink}">{esc(PLACE)} now: {weather["temp"]}°C</text>')
     css = "@keyframes go{to{transform:translateX(-860px)}}" + "".join(
         f".{c}{{animation:go {s}s linear infinite}}" for c, s in
         (("peaks", 150), ("clouds", 110), ("hills", 60), ("trees", 17), ("masts", 5), ("ties", 3.2)))
     css += ("@keyframes spin{to{transform:rotate(360deg)}}.spin{animation:spin .7s linear infinite}"
             "@keyframes bob{50%{transform:translateY(1.2px)}}.train{animation:bob .9s ease-in-out infinite}"
             f"@keyframes fall{{to{{transform:translate(-90px,350px)}}}}.fall{{animation:fall {7 if snow else 1.1}s linear infinite}}")
-    return svg(W, H, f"A train crossing the Alps. {head}.", css, "".join(b))
+    return svg(W - left, H, f"A train crossing the Alps. {head}.", css, "".join(b), left)
 
 
 # ───────────── 3. network map ─────────────
@@ -231,7 +235,7 @@ def network():
     stops = [  # x, y, label, dx, dy, anchor, interchange
         (60, 104, "C/AL", 0, -20, "middle", 0), (180, 104, "NAV 2018", 0, -20, "middle", 0), (300, 104, "AL", 0, -20, "middle", 0),
         (450, 184, "Business Central", 16, -20, "start", 1), (650, 184, "EBICS", 0, 32, "middle", 0), (770, 184, "NAV→BC tracker", 0, -20, "middle", 0),
-        (60, 354, "Bash", 0, 32, "middle", 0), (190, 354, "PowerShell", 0, 32, "middle", 0),
+        (60, 354, "Bash", 0, 32, "middle", 0), (190, 354, "PowerShell", 0, 32, "middle", 0), (280, 354, "Atlas", 0, 32, "middle", 0),
         (560, 64, "Azure DevOps", 0, -20, "middle", 0), (740, 64, "Pipelines", 0, -20, "middle", 0),
         (60, 264, "C#", 0, -20, "middle", 0), (190, 264, "Web apps", 0, -20, "middle", 0), (370, 264, "SQL Server", 18, 32, "start", 1),
         (540, 264, "Smart Trash", 0, -22, "middle", 1), (680, 334, "Zentral Hack", 0, 32, "middle", 0), (790, 334, "BaselHack", 0, -20, "middle", 0),
@@ -243,6 +247,36 @@ def network():
     for i, (c, s) in enumerate(((G, "Business"), (B, "Automation"), (O, "Build"), (Y, "Under construction"))):
         x = (36, 142, 268, 350)[i]
         b.append(f'<path d="M{x} 468h22" stroke="{c}" stroke-width="8"{" stroke-dasharray=" + chr(34) + "9 4" + chr(34) if i == 3 else ""}/><text x="{x+28}" y="473.500" font-size="15" fill="{INK}">{s}</text>')
+    return svg(W, H, "Rail map of skills: " + ", ".join(s[2] for s in stops), "", "".join(b))
+
+
+def network_phone():
+    """The same map, top to bottom, so the labels stay readable on a phone."""
+    W, H, G, B, O, Y = 480, 810, "#2F7D65", "#3F7FAE", "#E4683A", "#D99A12"
+    lines = [(G, "M165 60V580", 14), (B, "M455 60V140L40 555V695", 18), (O, "M330 60V300L355 325V535", 15)]
+    b = [f'<rect width="{W}" height="{H}" fill="#F7F1E1"/>',
+         '<path d="M0 742C90 716 150 758 260 738S400 744 480 728V810H0z" fill="#CFE2E1"/>',
+         f'<path d="M355 395H425L445 415V715" fill="none" stroke="{Y}" stroke-width="9" stroke-dasharray="13 8" stroke-linejoin="round"/>']
+    for c, d, _ in lines:
+        b.append(f'<path d="{d}" fill="none" stroke="{c}" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/>')
+    for c, d, s in lines:
+        b.append(f'<g><rect x="-17" y="-7.500" width="34" height="15" rx="6" fill="{INK}"/><rect x="-11" y="-3.500" width="22" height="7" rx="2" fill="{OCHRE}"/>'
+                 f'<animateMotion dur="{s}s" repeatCount="indefinite" rotate="auto" calcMode="linear" keyPoints="0;1;1;0;0" keyTimes="0;.46;.5;.96;1" path="{d}"/></g>')
+    stops = [  # x, y, label, side, 1 = interchange, 2 = under construction
+        (165, 60, "C/AL", -1, 0), (165, 120, "NAV 2018", -1, 0), (165, 180, "AL", -1, 0),
+        (165, 430, "Business Central", 1, 1), (165, 500, "EBICS", 1, 0), (165, 580, "NAV→BC tracker", 1, 0),
+        (455, 60, "Bash", -1, 0), (455, 115, "PowerShell", -1, 0), (393, 202, "Atlas", 1, 0), (40, 635, "Azure DevOps", 1, 0), (40, 695, "Pipelines", 1, 0),
+        (330, 60, "C#", -1, 0), (330, 120, "Web apps", -1, 0), (330, 265, "SQL Server", 1, 1),
+        (355, 395, "Smart Trash", -1, 1), (355, 480, "Zentral Hack", -1, 0), (355, 535, "BaselHack", -1, 0),
+        (445, 615, "Machine learning", -1, 2), (445, 665, "Networks", -1, 2), (445, 715, "Security", -1, 2)]
+    for x, y, s, side, big in stops:
+        dy = 18 if big == 1 and side == 1 else 6
+        b.append(f'<circle cx="{x}" cy="{y}" r="{12 if big == 1 else 8.5}" fill="#fff" stroke="{Y if big == 2 else INK}" stroke-width="{5 if big == 1 else 4}"/>'
+                 f'<text x="{x+side*20}" y="{y+dy}" text-anchor="{"start" if side == 1 else "end"}" font-size="17" font-weight="{700 if big == 1 else 500}" fill="{INK}" '
+                 f'stroke="#F7F1E1" stroke-width="5" paint-order="stroke" stroke-linejoin="round">{s}</text>')
+    for i, (c, s) in enumerate(((G, "Business"), (B, "Automation"), (O, "Build"), (Y, "Under construction"))):
+        x, y, dash = 36 + i % 2 * 200, 768 + i // 2 * 25, ' stroke-dasharray="9 4"' if i == 3 else ""
+        b.append(f'<path d="M{x} {y}h22" stroke="{c}" stroke-width="8"{dash}/><text x="{x+30}" y="{y+5.5}" font-size="16" fill="{INK}">{s}</text>')
     return svg(W, H, "Rail map of skills: " + ", ".join(s[2] for s in stops), "", "".join(b))
 
 
@@ -263,9 +297,16 @@ def http(url, method="GET", data=None, raw=False):
                                  headers={"User-Agent": "station-profile", "Accept": "*/*"})
     if url.startswith("https://api.github.com/") and os.environ.get("GITHUB_TOKEN"):
         req.add_header("Authorization", "Bearer " + os.environ["GITHUB_TOKEN"])
-    with urllib.request.urlopen(req, timeout=20) as r:
-        body = r.read()
-        return (body, r.headers.get_content_type()) if raw else json.loads(body)
+    tries = 3 if method == "GET" else 1      # never repeat a comment
+    for n in range(tries):
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                body = r.read()
+                return (body, r.headers.get_content_type()) if raw else json.loads(body)
+        except OSError as e:
+            if n == tries - 1 or 400 <= getattr(e, "code", 500) < 500:
+                raise
+            time.sleep(2 ** n)
 
 
 def read_weather(cur):
@@ -298,7 +339,7 @@ def pick_crew(issues):
     crew, seen = [], set()
     for i in issues:
         login = (i.get("user") or {}).get("login", "")
-        if ("pull_request" in i or not i["title"].strip().lower().startswith(TICKET_TITLE.lower())
+        if (not is_ticket(i)
                 or BLOCK_LABEL in [l["name"] for l in i["labels"]]
                 or not re.fullmatch(r"[A-Za-z0-9-]{1,39}", login) or login.lower() in seen):
             continue
@@ -321,27 +362,46 @@ def write(name, text):
     (OUT / name).write_text(text, encoding="utf-8")
 
 
+def is_ticket(issue):
+    return "pull_request" not in issue and issue["title"].strip().lower().startswith(TICKET_TITLE.lower())
+
+
+def welcome(repo, issues):
+    owner = repo.split("/")[0]
+    for i in issues:
+        if i["state"] == "open" and is_ticket(i):
+            api = f"https://api.github.com/repos/{repo}/issues/{i['number']}"
+            try:  # close first: if the comment then fails, nobody is greeted twice
+                http(api, "PATCH", {"state": "closed"})
+                http(api + "/comments", "POST", {"body": f"Ticket checked, welcome on board! Your seat shows up on [the profile](https://github.com/{owner}) in a few minutes."})
+            except Exception as e:
+                print("could not check ticket", i["number"], e)
+
+
 def main():
     OUT.mkdir(exist_ok=True)
+    write("board.svg", board())
+    write("network.svg", network())
+    write("network-phone.svg", network_phone())
+    write("ticket.svg", ticket())
+
     repo = os.environ.get("GITHUB_REPOSITORY", "")
-    issues = get_issues(repo) if repo else []
+    try:
+        issues = get_issues(repo) if repo else []
+    except Exception as e:
+        print("passenger list unavailable:", e)
+        if (OUT / "train.svg").exists() and (OUT / "train-phone.svg").exists():
+            return  # keep the last train rather than show an empty one
+        issues = []
     crew = pick_crew(issues)
     for p in crew[-SEATS:]:
         p["avatar"] = avatar(p["login"])
     owner = repo.split("/")[0]
     driver = {"login": owner, "avatar": avatar(owner)} if owner else {"login": NAME[0]}
-    write("board.svg", board())
-    write("train.svg", scene(get_weather(), crew, driver))
-    write("network.svg", network())
-    write("ticket.svg", ticket())
-    if repo:
-        readme = ROOT / "README.md"
-        readme.write_text(readme.read_text(encoding="utf-8").replace("YOUR-USERNAME/YOUR-USERNAME", repo), encoding="utf-8")
-        for i in issues:
-            if i["state"] == "open" and "pull_request" not in i and i["title"].strip().lower().startswith(TICKET_TITLE.lower()):
-                api = f"https://api.github.com/repos/{repo}/issues/{i['number']}"
-                http(api + "/comments", "POST", {"body": f"Ticket checked, welcome on board! Your seat shows up on [the profile](https://github.com/{owner}) in a few minutes."})
-                http(api, "PATCH", {"state": "closed"})
+    weather = get_weather()
+    write("train.svg", scene(weather, crew, driver))
+    write("train-phone.svg", scene(weather, crew, driver, phone=True))
+    welcome(repo, issues)
 
 
 if __name__ == "__main__":
